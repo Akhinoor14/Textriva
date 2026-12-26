@@ -4468,6 +4468,7 @@ function stripWindow(total, scrollLeft, viewW, centerIndex) {
   return { from: Math.max(0, a - STRIP_OVERSCAN), to: Math.min(total, b + STRIP_OVERSCAN), virtual: true };
 }
 let _stripRange = null;
+let _stripCurrentIndex = null, _stripCurrentId = null;
 function onStripScroll() {
   if (state.pages.length < STRIP_VIRT_MIN) return;
   cancelAnimationFrame(onStripScroll._raf);
@@ -9199,9 +9200,16 @@ function renderAll() {
 function renderStrip(opts) {
   opts = opts || {};
   const keepStripX = strip.scrollLeft;
+  const currentPage = state.pages[state.current];
+  const currentChanged = state.current !== _stripCurrentIndex || (currentPage && currentPage.id) !== _stripCurrentId;
   strip.innerHTML = '';
   const total = state.pages.length;
-  const win = stripWindow(total, strip.scrollLeft, strip.clientWidth, opts.fromScroll ? null : state.current);
+  const focusCurrent = !opts.fromScroll && currentChanged;
+  if (!opts.fromScroll) {
+    _stripCurrentIndex = state.current;
+    _stripCurrentId = currentPage && currentPage.id;
+  }
+  const win = stripWindow(total, strip.scrollLeft, strip.clientWidth, focusCurrent ? state.current : null);
   _stripRange = win.virtual ? win : null;
   const spacer = n => { const d = document.createElement('div'); d.className = 'strip-spacer'; d.style.cssText = `flex:0 0 ${n * STRIP_STEP - 8}px;`; return d; };
   if (win.virtual && win.from > 0) strip.appendChild(spacer(win.from));
@@ -9245,7 +9253,7 @@ function renderStrip(opts) {
   if (win.virtual && win.to < total) strip.appendChild(spacer(total - win.to));
   // Scroll ONLY the strip sideways. (scrollIntoView() also scrolled the whole PAGE up to the strip on every re-render —
   // that was the "keeps jumping to the top" bug while a PDF was splitting / pages were being added.)
-  if (!opts.fromScroll) {
+  if (focusCurrent) {
     const active = strip.querySelector('.active');
     if (active) {
       const l = active.offsetLeft - strip.offsetLeft, r = l + active.offsetWidth, vw = strip.clientWidth;

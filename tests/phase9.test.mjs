@@ -45,6 +45,17 @@ test('renderStrip: 500 pages → only a window of thumbnails + spacers; active p
   assert.equal(strip.querySelector('.page-thumb').dataset.i, '0');
 });
 
+test('renderStrip: background rerenders preserve the scrolled virtual window', async () => {
+  const w = await bootApp(); const { state, renderStrip } = w.__app;
+  addPages(w, Array.from({ length: 500 }, () => ''));
+  state.current = 400; renderStrip();
+  const strip = w.document.getElementById('strip');
+  strip.scrollLeft = 90 * 200;
+  renderStrip();
+  assert.equal(strip.scrollLeft, 90 * 200);
+  assert.ok(+strip.querySelector('.page-thumb').dataset.i > 150);
+});
+
 test('renderStrip: small projects are untouched (no spacers, every page present)', async () => {
   const w = await bootApp(); const { state, renderStrip } = w.__app;
   addPages(w, ['a', 'b', 'c']); renderStrip();
