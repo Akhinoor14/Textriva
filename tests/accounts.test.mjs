@@ -28,14 +28,15 @@ test('top bar shows the remembered account after a reload, and "Sign in" for gue
 
 test('a remembered account does not start Google OAuth automatically on reload or tab focus', async () => {
   const w = await bootApp({ drive: true });
-  login(w, A); w.__app.refreshAcctUi();
-  await tick(1250); // allow the startup welcome/reconnect check to run
-  w.dispatchEvent(new w.Event('focus'));
-  w.document.dispatchEvent(new w.Event('visibilitychange'));
-  await tick();
-  assert.equal(w.__app.gdrive.client, null, 'OAuth client stays unloaded until an explicit sign-in action');
-  assert.equal(w.document.querySelector('script[src="https://accounts.google.com/gsi/client"]'), null);
-  w.close();
+  try {
+    login(w, A); w.__app.refreshAcctUi();
+    await tick(1250); // allow the startup welcome/reconnect check to run
+    w.dispatchEvent(new w.Event('focus'));
+    w.document.dispatchEvent(new w.Event('visibilitychange'));
+    await tick();
+    assert.equal(w.__app.gdrive.client, null, 'OAuth client stays unloaded until an explicit sign-in action');
+    assert.equal(w.document.querySelector('script[src="https://accounts.google.com/gsi/client"]'), null);
+  } finally { w.close(); }
 });
 
 test('another account on the same device never sees my projects', async () => {
