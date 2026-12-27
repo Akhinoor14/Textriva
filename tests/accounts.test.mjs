@@ -1,7 +1,7 @@
 // Multi-user safety, persisted sign-in state in the top bar, and the welcome card for guests.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bootApp as boot, addPages } from './_app.mjs';
+import { bootApp as boot, addPages, tick } from './_app.mjs';
 
 // fake-indexeddb is shared by every boot in this process → empty the Library before each test
 async function bootApp(opts) {
@@ -23,6 +23,18 @@ test('top bar shows the remembered account after a reload, and "Sign in" for gue
   assert.equal(lab.textContent, 'Alice');
   assert.equal(btn.dataset.state, 'stale', 'account known but Drive token expired → reconnect hint');
   assert.ok(btn.title.includes('a@example.com'));
+  w.close();
+});
+
+test('a remembered account does not start Google OAuth automatically on reload or tab focus', async () => {
+  const w = await bootApp({ drive: true });
+  login(w, A); w.__app.refreshAcctUi();
+  await tick(1250); // allow the startup welcome/reconnect check to run
+  w.dispatchEvent(new w.Event('focus'));
+  w.document.dispatchEvent(new w.Event('visibilitychange'));
+  await tick();
+  assert.equal(w.__app.gdrive.client, null, 'OAuth client stays unloaded until an explicit sign-in action');
+  assert.equal(w.document.querySelector('script[src="https://accounts.google.com/gsi/client"]'), null);
   w.close();
 });
 

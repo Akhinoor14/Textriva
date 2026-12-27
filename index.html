@@ -3423,22 +3423,6 @@ $('driveChip').onclick = async () => {
     else if (mode === 'reconnect') { await driveToken(); refreshDriveChip(); await syncToDrive({ silent: true }); refreshDriveChip(); }
   } catch (e) { toast('❌ ' + e.message, 'err', 4000); }
 };
-// Coming back to the tab/app is exactly when a silent (no-popup) refresh is most likely to succeed —
-// the browser's own Google session has often become valid again by then. Retry quietly here instead
-// of only redrawing the "Reconnect" chip and waiting for a click, which is what forces the account-
-// chooser popup to reappear later. A short cooldown stops rapid focus/blur cycles from hammering Google.
-let _lastFocusRefreshAt = 0;
-function maybeSilentRefreshOnResume() {
-  refreshDriveChip();
-  if (!GOOGLE_CLIENT_ID || !storedUser() || driveValid() || gdrive.pending || !navigator.onLine) return;
-  const now = Date.now();
-  if (now - _lastFocusRefreshAt < 20000) return;
-  _lastFocusRefreshAt = now;
-  silentTokenRefresh();
-}
-document.addEventListener('visibilitychange', () => { if (!document.hidden) maybeSilentRefreshOnResume(); });
-window.addEventListener('focus', maybeSilentRefreshOnResume);
-
 // ── Conflict dialog ──
 async function fetchRemoteMeta() {
   const pr = state.proj;
@@ -3942,11 +3926,10 @@ function openWelcome() {
   wrap.querySelector('.wl-go').focus();
 }
 
-// Reload-এর পর: account চেনা থাকলে চুপচাপ token ফেরত আনার চেষ্টা (না হলে top bar-এ Reconnect ইঙ্গিত থাকে);
-// না থাকলে (guest) welcome card।
+// Reload/focus-এর সময় Google token refresh শুরু করি না: GIS-এর silent request কিছু browser-এ
+// ফাঁকা popup দেখাতে পারে। Reconnect account button চাপলেই হবে; guest-দের welcome card দেখাই।
 setTimeout(() => {
-  if (storedUser()) { if (GOOGLE_CLIENT_ID && !driveValid() && navigator.onLine) silentTokenRefresh(); }
-  else if (shouldShowWelcome()) openWelcome();
+  if (!storedUser() && shouldShowWelcome()) openWelcome();
 }, 1200);
 $('acctPromptBtn').onclick = () => $('acctBtn').click();
 $('acctPromptX').onclick = () => { try { sessionStorage.setItem('tx-acct-x', '1'); } catch {} $('acctPrompt').classList.add('hidden'); };
