@@ -29,9 +29,11 @@ test('stripWindow: small projects render everything; large ones only a window', 
   assert.ok(b.from > 250 && b.from < 300 && b.to > 300 && b.to < 360 && b.to <= 600);
   const c = stripWindow(600, 0, 800, 590);
   assert.equal(c.to, 600); assert.ok(c.from > 500);
+  const compact = stripWindow(600, 72 * 590, 360, null, 72);
+  assert.equal(compact.to, 600); assert.ok(compact.from > 500);
 });
 
-test('renderStrip: 500 pages → only a window of thumbnails + spacers; active page is always rendered', async () => {
+test('renderStrip: 500 pages → only a window of thumbnails + spacers; first, active and last pages render', async () => {
   const w = await bootApp(); const { state, renderStrip } = w.__app;
   addPages(w, Array.from({ length: 500 }, () => ''));
   state.current = 400; renderStrip();
@@ -41,6 +43,8 @@ test('renderStrip: 500 pages → only a window of thumbnails + spacers; active p
   assert.ok(strip.querySelector('.page-thumb.active'));
   assert.equal(strip.querySelector('.page-thumb.active').dataset.i, '400');
   assert.ok(strip.querySelectorAll('.strip-spacer').length >= 1);
+  state.current = 499; renderStrip();
+  assert.equal(strip.querySelector('.page-thumb.active').dataset.i, '499');
   state.current = 0; renderStrip();
   assert.equal(strip.querySelector('.page-thumb').dataset.i, '0');
 });
@@ -50,9 +54,9 @@ test('renderStrip: background rerenders preserve the scrolled virtual window', a
   addPages(w, Array.from({ length: 500 }, () => ''));
   state.current = 400; renderStrip();
   const strip = w.document.getElementById('strip');
-  strip.scrollLeft = 90 * 200;
+  strip.scrollLeft = 100 * 200;
   renderStrip();
-  assert.equal(strip.scrollLeft, 90 * 200);
+  assert.equal(strip.scrollLeft, 100 * 200);
   assert.ok(+strip.querySelector('.page-thumb').dataset.i > 150);
 });
 

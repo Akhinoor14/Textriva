@@ -20,9 +20,11 @@ test('step bar is hidden without pages, then shows progress and a state-based la
   A.renderAll();
   assert.ok($(w, 'stepBar').classList.contains('hidden'));
   addPages(w, ['done text', '', ''], 'book.pdf'); A.state.pages[0].status = 'done';
+  A.state.pages[0].aiFixedHash = A.hashStr(A.state.pages[0].text);
   A.renderAll();
   assert.ok(!$(w, 'stepBar').classList.contains('hidden'));
   assert.equal($(w, 'stepCount').textContent, '1 / 3');
+  assert.match($(w, 'aiStepCount').textContent, /1 \/ 3/);
   const start = $(w, 'flowBtnTxt').textContent;
   A.state.kWorkflowStarted = true; A.updateStepBar();
   const running = $(w, 'flowBtnTxt').textContent;

@@ -296,7 +296,7 @@ a { color:inherit; text-decoration:none }
 .strip-label { font-size:.8rem; color:var(--mid); font-family:var(--font-body); font-weight:600 }
 .strip-label b { color:var(--accent) }
 .strip-actions { display:flex; gap:.4rem }
-.strip { display:flex; gap:.5rem; overflow-x:auto; padding-bottom:.5rem; scrollbar-width:thin; }
+.strip { --strip-step:100px; display:flex; gap:.5rem; overflow-x:auto; padding-bottom:.5rem; scrollbar-width:thin; }
 .page-thumb {
   flex-shrink:0; width:82px;
   border-radius:var(--r-sm); border:2px solid var(--line);
@@ -1532,6 +1532,7 @@ html, body { max-width: 100%; overflow-x: hidden; }
   .strip-actions { gap: .3rem; }
   .strip-hdr { margin-bottom: .25rem; }
   .page-thumb { width: 64px; }
+  .strip { --strip-step:72px; }
   .upload-area { padding: .8rem .6rem; }
   .action-row { gap: .3rem; margin-top: .4rem; }
   .action-row .btn { min-height: 38px; }
@@ -1738,7 +1739,7 @@ html, body { max-width: 100%; overflow-x: hidden; }
     <button class="btn btn-warning hidden" id="reviewBtn" style="font-size:.75rem;padding:.35rem .8rem;white-space:nowrap"><span id="reviewBtnTxt">Review</span></button>
     <button class="btn btn-warning hidden" id="retryActionBtn" style="font-size:.75rem;padding:.35rem .8rem;white-space:nowrap">↺ <span id="retryActionBtnTxt">Retry</span></button>
     <span class="action-spacer"></span>
-    <button class="btn btn-primary" id="aiFixBtn"><span id="aiFixBtnTxt">AI fix…</span></button>
+    <button class="btn btn-primary" id="aiFixBtn" title="Automatically OCR and fix pages still needing AI"><span id="aiFixBtnTxt">Auto OCR + AI</span></button>
     <button class="btn btn-secondary" id="driveSaveBtn"><svg class="ic" aria-hidden="true"><use href="#i-drive"/></svg> <span id="driveSaveBtnTxt">Drive-এ Save</span></button>
     <button class="btn btn-secondary" id="exportBtn"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg> <span id="exportBtnTxt">Export…</span></button>
     <div class="more-wrap">
@@ -1759,7 +1760,7 @@ html, body { max-width: 100%; overflow-x: hidden; }
 
   <!-- STICKY STEP BAR — same action as the Space key -->
   <div class="step-bar hidden" id="stepBar" role="region" aria-label="Auto step">
-    <div class="step-info"><b id="stepCount">0 / 0</b><span id="stepHint"></span></div>
+    <div class="step-info"><b id="stepCount">0 / 0</b><span id="aiStepCount"></span><span id="stepHint"></span></div>
     <button class="btn btn-primary" id="flowBtn" title="Space"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span id="flowBtnTxt">Auto Step</span><kbd class="step-kbd" aria-hidden="true">Space</kbd></button>
   </div>
 
@@ -2569,6 +2570,12 @@ function scheduleSave() {
   _savePending = true;
   _saveTimer = setTimeout(saveNow, 700);
 }
+function savedCurrentPage(pid, fallback) {
+  const raw = readSaved(`tx-current:${pid}`);
+  if (raw == null || raw === '') return fallback || 0;
+  const saved = Number(raw);
+  return Number.isInteger(saved) && saved >= 0 ? saved : (fallback || 0);
+}
 
 // Snapshot is taken synchronously, so callers may reset state right after calling saveNow().
 function saveNow() {
@@ -2757,7 +2764,7 @@ async function openLocalProject(pid, pageIdx) {   // eslint-disable-line complex
   const { proj, recs, blobs } = await localLoad(pid);
   if (proj.blobsFreed && proj.driveFolderId) {   // Phase 8: images were freed from this device → bring them back from Drive
     toast(L('ছবি Drive থেকে আনা হচ্ছে…', 'Restoring images from Drive…'), '', 3000);
-    return openDriveProject(proj.driveFolderId, pageIdx != null ? pageIdx : (proj.current || 0));
+    return openDriveProject(proj.driveFolderId, pageIdx != null ? pageIdx : savedCurrentPage(pid, proj.current));
   }
   resetWorkspaceState();
   state.projectId = pid;
@@ -2770,7 +2777,7 @@ async function openLocalProject(pid, pageIdx) {   // eslint-disable-line complex
   });
   if (proj.driveFolderId) state.proj.lastSig = proj.unsynced ? '' : syncSig();
   saveSetting(LS_LAST, pid);
-  afterProjectLoaded(pageIdx != null ? pageIdx : (proj.current || 0));
+  afterProjectLoaded(pageIdx != null ? pageIdx : savedCurrentPage(pid, proj.current));
   closeLib();
   announceSwitch(prev, proj.name);
 }
@@ -2778,6 +2785,7 @@ async function openLocalProject(pid, pageIdx) {   // eslint-disable-line complex
 async function deleteLocalProject(pid) {
   if (pid === state.projectId) { resetWorkspaceState(); }
   await dbDeleteProject(pid);
+  try { localStorage.removeItem(`tx-current:${pid}`); } catch {}
   if (readSaved(LS_LAST) === pid) saveSetting(LS_LAST, '');
 }
 
@@ -3982,7 +3990,9 @@ function updateStepBar() {
   document.body.classList.toggle('has-stepbar', total > 0);
   if (!total) return;
   const done = state.pages.filter(p => p.status === 'done').length;
+  const aiDone = state.pages.filter(p => p.aiFixedHash && p.aiFixedHash === hashStr(p.text || '')).length;
   $('stepCount').textContent = `${done} / ${total}`;
+  $('aiStepCount').textContent = L(`AI fix: ${aiDone} / ${total}`, `AI fixed: ${aiDone} / ${total}`);
   let label, hint;
   if (state.kWorkflowComplete) { label = L('সব page সম্পন্ন', 'All pages done'); hint = L('OCR শেষ', 'OCR complete'); }
   else if (_waitingForCopy) { label = L('নতুন copy-এর অপেক্ষায়…', 'Waiting for new copy…'); hint = L('Lens থেকে নতুন text copy করুন', 'Copy fresh text from Lens'); }
@@ -4434,7 +4444,7 @@ const PDF_WARN_PAGES = 300;       // above this, ask before loading everything (
 const PDF_YIELD_EVERY = 5;        // pages rendered one at a time (concurrency 1); yield to the UI every N
 const STRIP_VIRT_MIN = 150;       // virtualise the thumbnail strip from this many pages
 const STRIP_OVERSCAN = 30;        // extra thumbs rendered on each side of the viewport
-const STRIP_STEP = 90;            // 82px thumb + 8px gap (.page-thumb width + .strip gap)
+const STRIP_STEP = 90;
 const SHARE_CACHE = 'textriva-share';
 
 // Pure: which 0-based pages to load. Returns null if the user cancelled.
@@ -4452,21 +4462,31 @@ async function pdfPagesToLoad(numPages) {
 }
 
 // Pure: index window [from, to) of thumbnails to render.
-function stripWindow(total, scrollLeft, viewW, centerIndex) {
+function stripWindow(total, scrollLeft, viewW, centerIndex, step = STRIP_STEP) {
   if (total < STRIP_VIRT_MIN) return { from: 0, to: total, virtual: false };
+  step = Number.isFinite(step) && step > 0 ? step : STRIP_STEP;
   let a, b;
-  if (centerIndex != null) { a = centerIndex - Math.ceil((viewW || 800) / STRIP_STEP / 2); b = centerIndex + Math.ceil((viewW || 800) / STRIP_STEP / 2); }
-  else { a = Math.floor(scrollLeft / STRIP_STEP); b = Math.ceil((scrollLeft + (viewW || 800)) / STRIP_STEP); }
+  if (centerIndex != null) { a = centerIndex - Math.ceil((viewW || 800) / step / 2); b = centerIndex + Math.ceil((viewW || 800) / step / 2); }
+  else { a = Math.floor(scrollLeft / step); b = Math.ceil((scrollLeft + (viewW || 800)) / step); }
   return { from: Math.max(0, a - STRIP_OVERSCAN), to: Math.min(total, b + STRIP_OVERSCAN), virtual: true };
 }
 let _stripRange = null;
 let _stripCurrentIndex = null, _stripCurrentId = null;
+function stripMetrics() {
+  const styles = window.getComputedStyle(strip);
+  const gap = Number.parseFloat(styles.columnGap || styles.gap) || 8;
+  const thumb = strip.querySelector('.page-thumb');
+  const width = thumb ? thumb.getBoundingClientRect().width : 0;
+  const cssStep = Number.parseFloat(styles.getPropertyValue('--strip-step'));
+  return { gap, step: width > 0 ? width + gap : (cssStep || STRIP_STEP) };
+}
 function onStripScroll() {
   if (state.pages.length < STRIP_VIRT_MIN) return;
   cancelAnimationFrame(onStripScroll._raf);
   onStripScroll._raf = requestAnimationFrame(() => {
     const r = _stripRange; if (!r) return;
-    const visFrom = Math.floor(strip.scrollLeft / STRIP_STEP), visTo = Math.ceil((strip.scrollLeft + (strip.clientWidth || 800)) / STRIP_STEP);
+    const { step } = stripMetrics();
+    const visFrom = Math.floor(strip.scrollLeft / step), visTo = Math.ceil((strip.scrollLeft + (strip.clientWidth || 800)) / step);
     // re-render only when the viewport gets close to the edge of what is rendered
     if ((r.from > 0 && visFrom < r.from + 10) || (r.to < state.pages.length && visTo > r.to - 10)) renderStrip({ fromScroll: true });
   });
@@ -5244,14 +5264,18 @@ function applyTextChanges(changes, label, group) {
   changes.forEach(c => {
     const pg = state.pages.find(p => p.id === c.id);
     if (!pg || (pg.text || '') !== c.before) { stale++; return; }
+    const beforeStatus = pg.status;
     histPush(pageHist(pg), snapOf(pg));
     pg.text = c.after;
     // "AI fix" durably marks the page so it won't be re-run; any other tool clears the mark.
-    if (label === 'AI fix') pg.aiFixedHash = hashStr(c.after);
+    if (label === 'AI fix') {
+      pg.aiFixedHash = hashStr(c.after);
+      if (c.ocr && (pg.text || '').trim()) { pg.status = 'done'; pg.ocr = null; }
+    }
     else pg.aiFixedHash = null;
     (pg._fixTrail || (pg._fixTrail = [])).push({ label, before: c.before });   // session-only: lets Compare mode show what each fix changed
     if (pg._fixTrail.length > 8) pg._fixTrail.shift();
-    items.push({ id: pg.id, before: c.before, after: c.after });
+    items.push({ id: pg.id, before: c.before, after: c.after, beforeStatus, afterStatus: pg.status });
   });
   if (items.length) {
     // group: every page of one AI run lands in ONE bulk-undo step instead of one step per page
@@ -5261,7 +5285,7 @@ function applyTextChanges(changes, label, group) {
       state.bulkUndo.push(entry); if (group) group.entry = entry;
       while (state.bulkUndo.length > BULK_UNDO_LIMIT) state.bulkUndo.shift();
     }
-    renderAll(); updateStats();
+    renderAll(); updateStats(); scheduleSave();
   }
   return { applied: items.length, stale };
 }
@@ -5274,6 +5298,7 @@ function undoBulk() {
     if (!pg || (pg.text || '') !== it.after) { skipped++; return; }
     histPush(pageHist(pg), snapOf(pg));
     pg.text = it.before; pg.aiFixedHash = (b.label === 'AI fix') ? null : pg.aiFixedHash; ok++;
+    if (it.beforeStatus !== undefined) pg.status = it.beforeStatus;
     if (pg._fixTrail && pg._fixTrail.length && pg._fixTrail[pg._fixTrail.length - 1].before === it.before) pg._fixTrail.pop();
   });
   renderAll(); updateStats();
@@ -5568,7 +5593,7 @@ const AI_PROVIDERS = {
 const aiDetectProvider = k => Object.keys(AI_PROVIDERS).find(p => AI_PROVIDERS[p].keyRe.test(k)) || null;
 const aiProvName = p => (AI_PROVIDERS[p] || AI_PROVIDERS.gemini).name;
 const AI_LEN_MIN = 0.5, AI_LEN_MAX = 1.4, AI_LEN_MAX_LATEX = 1.9;   // output/input size guard (non-space chars)
-const AI_CHUNK = 7000, AI_GAP_MS = 1200, AI_CTX_CHARS = 600, AI_HEAD_CHARS = 1400;   // the head of the NEXT page is longer: it may have to finish an item that was cut at the page end
+const AI_CHUNK = 7000, AI_TRUNCATION_MAX_DEPTH = 5, AI_GAP_MS = 1200, AI_CTX_CHARS = 600, AI_HEAD_CHARS = 1400;   // the head of the NEXT page is longer: it may have to finish an item that was cut at the page end
 const AI_MAX_WAIT = 120;                   // a rate-limit wait longer than this (s) = daily quota used up → skip, don't sit and wait
 const AI_COLORS = ['#3b82f6', '#f59e0b', '#14b8a6', '#ec4899', '#8b5cf6', '#f97316', '#84cc16', '#06b6d4'];   // one colour per key
 const aiColor = i => AI_COLORS[i % AI_COLORS.length];
@@ -6123,15 +6148,22 @@ function aiReviewPrompt(o, hasImage) {
   ].join('\n');
 }
 
-function aiSplit(text) {
-  const t = normNl(text);
-  if (t.length <= AI_CHUNK) return [t];
-  const out = []; let cur = '';
-  t.split(/\n{2,}/).forEach(par => {
-    if (cur && (cur.length + par.length + 2) > AI_CHUNK) { out.push(cur); cur = ''; }
-    cur = cur ? cur + '\n\n' + par : par;
-  });
-  if (cur) out.push(cur);
+function aiSplit(text, max = AI_CHUNK) {
+  let rest = normNl(text);
+  const out = [];
+  while (rest.length > max) {
+    let cut = -1;
+    for (let i = max; i > Math.max(0, Math.floor(max * 0.7)); i--) {
+      if (/\s/.test(rest[i - 1])) { cut = i - 1; break; }
+    }
+    if (cut < 1) cut = max;
+    if (cut < rest.length && cut > 0 && /[\uD800-\uDBFF]/.test(rest[cut - 1])) cut--;
+    const part = rest.slice(0, cut);
+    const separatorAfter = /^\s+/.exec(rest.slice(cut))?.[0] || '';
+    out.push({ text: part, separatorAfter });
+    rest = rest.slice(cut + separatorAfter.length);
+  }
+  out.push({ text: rest, separatorAfter: '' });
   return out;
 }
 function aiClean(raw) {
@@ -6275,26 +6307,55 @@ function aiUserText(chunk, k, n, prev, next, info) {
 //    introduced: one extra "auditor" call that puts the author's digits back unless the image / the chain proves the repair.
 // preferId: when a parallel per-key worker calls this, it passes its own key id so this page
 // mostly stays on that worker's key (only borrowing another if that one is cooling down).
-async function aiFixPageText(pg, o, preferId, run) {
-  const before = pg.text || '';
+async function aiFixPageText(pg, o, preferId, run, sourceText, allowImage = true) {
+  const before = sourceText == null ? (pg.text || '') : sourceText;
   const chunks = aiSplit(before);
   const idx = state.pages.indexOf(pg);
   let img = null, metered = false;
   try { metered = dataSaverOn() && isMetered(); } catch {}
-  if (o.useImage && chunks.length === 1 && pg.blob && !pg.txtOnly && !metered) img = await aiImageB64(pg.blob);
+  if (allowImage && o.useImage && chunks.length === 1 && pg.blob && !pg.txtOnly && !metered) img = await aiImageB64(pg.blob);
   const ctxOn = o.context !== false && idx >= 0;
   const okNb = p => p && !aiBadOcr(p).bad;       // a neighbour whose OCR is garbage must not be used as context
   const pPrev = ctxOn && idx > 0 && okNb(state.pages[idx - 1]) ? aiTail(state.pages[idx - 1].text) : '';
   const pNext = ctxOn && idx < state.pages.length - 1 && okNb(state.pages[idx + 1]) ? aiHead(state.pages[idx + 1].text) : '';
   const outs = []; let model = '', keyName = '', keyId = '', usedImg = false;
+  async function fixChunk(chunk, k, prev, next, depth = 0) {
+    const subpart = depth ? 'This text is a smaller piece of a long OCR page. Correct only this piece; the adjacent text is context, not part of this output.\n' : '';
+    const mk = withImg => ({ system: aiSystemPrompt(o, withImg, !!(prev || next)), img: withImg ? img : null, text: subpart + aiUserText(chunk, k, chunks.length, prev, next, aiPageInfo(pg, idx)) });
+    try {
+      const r = await aiGenerateAnyKey(mk, !!img, preferId, run);
+      return { text: aiMathNorm(o, aiClean(r.text)), model: r.model, keyName: r.keyName, keyId: r.keyId, withImage: r.withImage };
+    } catch (e) {
+      if (!(e instanceof AiError) || e.code !== 'truncated' || depth >= AI_TRUNCATION_MAX_DEPTH || chunk.length < 512) throw e;
+      const halves = aiSplit(chunk, Math.ceil(chunk.length / 2));
+      if (halves.length < 2) throw e;
+      const fixed = [];
+      let chunkModel = '', chunkKeyName = '', chunkKeyId = '', chunkWithImage = false;
+      for (let i = 0; i < halves.length; i++) {
+        const part = halves[i];
+        const partPrev = i ? aiTail(halves[i - 1].text) : prev;
+        const partNext = i < halves.length - 1 ? aiHead(halves[i + 1].text) : next;
+        const result = await fixChunk(part.text, k, partPrev, partNext, depth + 1);
+        fixed.push(result.text + part.separatorAfter);
+        chunkModel = result.model || chunkModel;
+        chunkKeyName = result.keyName || chunkKeyName;
+        chunkKeyId = result.keyId || chunkKeyId;
+        chunkWithImage ||= !!result.withImage;
+      }
+      return {
+        text: fixed.join(''), model: chunkModel, keyName: chunkKeyName,
+        keyId: chunkKeyId, withImage: chunkWithImage,
+      };
+    }
+  }
   for (let k = 0; k < chunks.length; k++) {
-    const prev = k === 0 ? pPrev : aiTail(chunks[k - 1]), next = k === chunks.length - 1 ? pNext : aiHead(chunks[k + 1]);
-    const mk = withImg => ({ system: aiSystemPrompt(o, withImg, !!(prev || next)), img: withImg ? img : null, text: aiUserText(chunks[k], k, chunks.length, prev, next, aiPageInfo(pg, idx)) });
-    const r = await aiGenerateAnyKey(mk, !!img, preferId, run);
-    outs.push(aiMathNorm(o, aiClean(r.text))); model = r.model; keyName = r.keyName || keyName; keyId = r.keyId || keyId; usedImg = r.withImage;
+    const prev = k === 0 ? pPrev : aiTail(chunks[k - 1].text + chunks[k - 1].separatorAfter);
+    const next = k === chunks.length - 1 ? pNext : aiHead(chunks[k + 1].text);
+    const r = await fixChunk(chunks[k].text, k, prev, next);
+    outs.push(r.text); model = r.model || model; keyName = r.keyName || keyName; keyId = r.keyId || keyId; usedImg ||= !!r.withImage;
   }
   const max = o.math === 'latex' ? AI_LEN_MAX_LATEX : AI_LEN_MAX;
-  let after = outs.join('\n\n');
+  let after = chunks.map((chunk, k) => outs[k] + chunk.separatorAfter).join('');
   const room = chunks.length === 1 && pNext ? Math.min(pNext.replace(/\s+/g, '').length, 500) : 0;
   if (!aiAccept(before, after, max, room)) throw new AiError('guard');
   let flags = aiVerifyB(before, after, chunks.length === 1 ? pNext : ''), reviewed = false;
@@ -6340,7 +6401,15 @@ async function aiFixPageOcr(pg, o, preferId, run, img) {
       + (pNext ? '\n<next_page_head>\n' + pNext + '\n</next_page_head>' : ''),
   });
   mk.needImg = true;
-  const r = await aiGenerateAnyKey(mk, true, preferId, run);
+  let r;
+  try { r = await aiGenerateAnyKey(mk, true, preferId, run); }
+  catch (e) {
+    if (!(e instanceof AiError) || e.code !== 'truncated') throw e;
+    const tess = await ocrIO.recognize(await lensCopyBlob(pg.blob), OCR_LANG_DEFAULT);
+    const text = cleanOcrText(tess.text);
+    if (!text) throw e;
+    return { ...(await aiFixPageText(pg, o, preferId, run, text, false)), ocr: true };
+  }
   if (!r.withImage) throw new AiError('novision');
   let after = aiMathNorm(o, aiClean(r.text));
   if (!after.replace(/\s+/g, '').length || after.length > 30000) throw new AiError('blocked');
@@ -6552,7 +6621,7 @@ async function aiRunPages(ids, o, run, onItem, onProgress) {
   const jobs = [];
   const rot = keys.length ? (run.rot || 0) % keys.length : 0;                  // start from a different key each run → single pages spread over all keys
   for (const k of keys.slice(rot).concat(keys.slice(0, rot))) for (let s = 0; s < slotsPerKey; s++) jobs.push(worker(k.id, s));
-  try { await Promise.all(jobs); } finally { aiLiveEnd(run); stopKeep(); }
+  try { await Promise.all(jobs); } finally { aiLiveEnd(run); stopKeep(); updateStepBar(); }
   res.cancelled = !!run.cancel && !res.fatal;
   return res;
 }
@@ -6626,10 +6695,11 @@ async function aiRunBatch(ids, rot) {
   let res;
   try {
     res = await aiRunPages(ids, aiOpts(), { cancel: false, rot }, c => {        // each page is applied the moment it finishes
-      const r = applyTextChanges([{ id: c.id, before: c.before, after: c.after }], 'AI fix', group);
+      const r = applyTextChanges([{ id: c.id, before: c.before, after: c.after, ocr: c.ocr }], 'AI fix', group);
       if (r.applied) aiAutoToast(c.i, !!(c.flags && c.flags.added.length), c.ocr);
     });
   } finally { ids.forEach(id => _aiBusyIds.delete(id)); }
+  scheduleSave();
   if (res.fatal) {
     toast('❌ ' + aiErrText(res.fatal), 'err', 5000);
     if (res.fatal.code === 'key') saveSetting(LS_AI_OPTS, JSON.stringify(Object.assign(aiOpts(), { auto: false, autoV2: true })));
@@ -6796,7 +6866,7 @@ const aiCorsHint = (e, prov) => (e && e.code === 'net' && prov && prov !== 'gemi
 // Manual run ("▶ AI চালান"): every page is written straight into its page the moment the AI finishes it — no
 // separate Apply step. Pages the AI already fixed are skipped (unless "redo"). One undo step covers the whole run.
 // Closing the dialog does NOT stop it: the floating chip keeps showing progress, and a summary toast arrives at the end.
-async function runAiPreview() {
+async function runAiPreview(remainingOnly = false) {
   const sum = $('ttSum'), prev = $('ttPrev');
   if (state.aiRun) return;
   const o = aiReadOpts(); saveSetting(LS_AI_OPTS, JSON.stringify(o));
@@ -6805,7 +6875,8 @@ async function runAiPreview() {
   if (isOffline()) { sum.textContent = '⚠️ ' + AI_MSG.offline(); return; }
   const scope = ttScopeIdx();
   const inScope = state.pages.filter((p, i) => (!scope || scope.has(i)) && ((p.text || '').trim() || (p.blob && !p.txtOnly)));
-  const ids = inScope.filter(p => !_aiBusyIds.has(p.id) && !_aiQ.includes(p.id) && (o.redo || p.aiFixedHash !== hashStr(p.text || ''))).map(p => p.id);
+  const ids = inScope.filter(p => !_aiBusyIds.has(p.id) && !_aiQ.includes(p.id)
+    && (remainingOnly ? p.aiFixedHash !== hashStr(p.text || '') : (o.redo || p.aiFixedHash !== hashStr(p.text || '')))).map(p => p.id);
   if (!ids.length) { sum.textContent = '✅ ' + L('AI-fix করার মতো page নেই — আগেই ঠিক করা হয়ে গেছে', 'No pages left to fix — they are already done'); return; }
   const skippedFixed = inScope.length - ids.length;
   const run = state.aiRun = { cancel: false }, group = {}, done = [];
@@ -6816,10 +6887,11 @@ async function runAiPreview() {
   let res;
   try {
     res = await aiRunPages(ids, o, run, c => {
-      const r = applyTextChanges([{ id: c.id, before: c.before, after: c.after }], 'AI fix', group);
+      const r = applyTextChanges([{ id: c.id, before: c.before, after: c.after, ocr: c.ocr }], 'AI fix', group);
       if (r.applied) done.push(c); else stale++;
     }, () => aiPaintAll());
   } finally { state.aiRun = null; }
+  scheduleSave();
   aiPaintAll();
   const left = run.stat ? Math.max(0, run.stat.total - run.stat.done) : 0;
   const flagged = done.filter(c => c.flags && c.flags.added.length);
@@ -6845,7 +6917,15 @@ async function runAiPreview() {
   // whole document fixed → one last pass over the entire document at once, then the certificate goes on top
   if (!scope && !res.cancelled && !res.fatal && o.certify !== false && (done.length || res.same)) bgTimer.set(() => aiCertifyDocument({ auto: true }), 400);                                  // dialog closed / other tab — show it when they come back
 }
-$('aiFixBtn').onclick = () => openTextTools('ai');
+function startAutoAiRecovery() {
+  if (!state.pages.length) return;
+  openTextTools('ai');
+  if (state.aiRun) return;
+  setTimeout(() => {
+    if (document.getElementById('ttDlg') && !state.aiRun) runAiPreview(true);
+  }, 0);
+}
+$('aiFixBtn').onclick = startAutoAiRecovery;
 
 // ── Glue: notes, bookmarks, go-to-page ──
 function toggleBookmark(i) {
@@ -7161,7 +7241,8 @@ function openOcrDlg() {
 }
 function renderPhase6UI() {
   const b = $('ocrBtnTxt'); if (b) b.textContent = L('Auto-OCR…', 'Auto-OCR…');
-  const ai = $('aiFixBtnTxt'); if (ai) ai.textContent = L('AI fix…', 'AI fix…');
+  const ai = $('aiFixBtnTxt'); if (ai) ai.textContent = L('Auto OCR + AI', 'Auto OCR + AI');
+  const action = $('aiFixBtn'); if (action) action.title = L('যে page-গুলোতে AI কাজ বাকি, সেগুলো OCR করে ঠিক করুন', 'OCR and fix pages that still need AI');
 }
 $('ocrBtn').onclick = () => openOcrDlg();
 
@@ -9176,7 +9257,10 @@ function renderAll() {
   if (has && state.projectId) {
     const pageId = state.pages[state.current]?.id || null;
     if (_renderedProjectId === state.projectId
-      && (_renderedCurrent !== state.current || _renderedPageId !== pageId)) scheduleSave();
+      && (_renderedCurrent !== state.current || _renderedPageId !== pageId)) {
+      saveSetting(`tx-current:${state.projectId}`, String(state.current));
+      scheduleSave();
+    }
     _renderedProjectId = state.projectId;
     _renderedCurrent = state.current;
     _renderedPageId = pageId;
@@ -9206,6 +9290,7 @@ function renderAll() {
 function renderStrip(opts) {
   opts = opts || {};
   const keepStripX = strip.scrollLeft;
+  const { step, gap } = stripMetrics();
   const currentPage = state.pages[state.current];
   const currentChanged = state.current !== _stripCurrentIndex || (currentPage && currentPage.id) !== _stripCurrentId;
   strip.innerHTML = '';
@@ -9215,9 +9300,9 @@ function renderStrip(opts) {
     _stripCurrentIndex = state.current;
     _stripCurrentId = currentPage && currentPage.id;
   }
-  const win = stripWindow(total, strip.scrollLeft, strip.clientWidth, focusCurrent ? state.current : null);
+  const win = stripWindow(total, strip.scrollLeft, strip.clientWidth, focusCurrent ? state.current : null, step);
   _stripRange = win.virtual ? win : null;
-  const spacer = n => { const d = document.createElement('div'); d.className = 'strip-spacer'; d.style.cssText = `flex:0 0 ${n * STRIP_STEP - 8}px;`; return d; };
+  const spacer = n => { const d = document.createElement('div'); d.className = 'strip-spacer'; d.style.cssText = `flex:0 0 ${n * step - gap}px;`; return d; };
   if (win.virtual && win.from > 0) strip.appendChild(spacer(win.from));
   state.pages.forEach((pg, i) => {
     if (i < win.from || i >= win.to) return;

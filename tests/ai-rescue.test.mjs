@@ -8,6 +8,7 @@ import { bootApp, addPages, tick } from './_app.mjs';
 const KEY = 'AIza' + 'x'.repeat(35);
 const MODELS = { models: [{ name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] }] };
 const reply = txt => ({ status: 200, body: { candidates: [{ content: { parts: [{ text: txt }] }, finishReason: 'STOP' }] } });
+const cutOff = txt => ({ status: 200, body: { candidates: [{ content: { parts: [{ text: txt }] }, finishReason: 'MAX_TOKENS' }] } });
 function mock(w, gen) {
   const calls = [];
   w.fetch = async (url, init) => {
@@ -77,6 +78,38 @@ test('sweep: a skipped (empty) page behind the reader and a garbage page are que
   assert.ok(calls.filter(isGen).length >= 2);
 });
 
+test('one-click AI OCR + fix processes missing pages and a later click retries only the skipped page', async () => {
+  const w = await bootApp(); const a = w.__app; fakeImage(w);
+  w.localStorage.setItem(a.LS_AI_OPTS, JSON.stringify({ certify: false, verify: false, useImage: false }));
+  let generated = 0;
+  const calls = mock(w, () => {
+    generated++;
+    return reply(generated === 1 ? 'x' : generated === 4 ? GOOD : READ);
+  });
+  addPages(w, [GOOD, GOOD, '', '�'.repeat(24)]);
+  const [alreadyFixed, skipped, empty, garbage] = a.state.pages;
+  alreadyFixed.aiFixedHash = a.hashStr(GOOD);
+  skipped.blob = null;
+  a.aiAddKey(KEY, 'k1', true);
+
+  w.document.getElementById('aiFixBtn').click();
+  await tick(1200);
+  assert.equal(a.state.aiRun, null);
+  assert.equal(skipped.text, GOOD, 'the safety guard leaves the failed page unchanged');
+  assert.equal(empty.text, READ);
+  assert.equal(garbage.text, READ);
+  assert.equal(empty.status, 'done');
+  assert.equal(garbage.status, 'done');
+  assert.equal(calls.filter(isGen).length, 3, 'already-fixed pages are skipped');
+
+  w.document.getElementById('aiFixBtn').click();
+  await tick(300);
+  assert.equal(a.state.aiRun, null);
+  assert.equal(skipped.aiFixedHash, a.hashStr(GOOD), 'the remaining page is retried and marked complete');
+  assert.equal(calls.filter(isGen).length, 4, 'the second click retries only the skipped page');
+  w.close();
+});
+
 test('cut-off item at the page end: the next page head is sent (longer), the prompt allows finishing it, borrowed numbers are not "new numbers"', async () => {
   const w = await bootApp(); const a = w.__app;
   const P1 = 'প্রশ্ন ০৭। একটি বস্তুর ভর 5 kg। বল প্রয়োগ করলে ত্বরণ কত হবে?\n(a) 2 m/s²';
@@ -92,4 +125,42 @@ test('cut-off item at the page end: the next page head is sent (longer), the pro
   assert.match(b.systemInstruction.parts[0].text, /COMPLETING A CUT-OFF ITEM/);
   const head = b.contents[0].parts.at(-1).text.match(/<next_page_head>\n([\s\S]*?)\n<\/next_page_head>/)[1];
   assert.match(head, /\(b\) 4 m\/s²/); assert.ok(head.length > 1000 && head.length <= 1405);
+});
+
+test('AI text splitting stays bounded, preserves separators, and retries every subpart after a cut-off', async () => {
+  const w = await bootApp(); const a = w.__app;
+  const source = 'x'.repeat(2450) + ' ' + 'x'.repeat(3549) + ' ' + 'x'.repeat(989) + ' ' + 'x'.repeat(500);
+  const pieces = a.aiSplit(source, 7000);
+  assert.ok(pieces.every(p => p.text.length <= 7000));
+  assert.equal(pieces.map(p => p.text + p.separatorAfter).join(''), source);
+  addPages(w, [source]); a.aiAddKey(KEY, 'k1', true);
+  const calls = mock(w, (url, init, n) => {
+    if (n === 1) return cutOff('partial');
+    const request = JSON.parse(init.body);
+    const text = request.contents[0].parts.at(-1).text.match(/<ocr_text>\n([\s\S]*?)\n<\/ocr_text>/)[1];
+    return reply(text);
+  });
+  const result = await a.aiFixPage(a.state.pages[0], { useImage: false, math: 'unicode' }, 'x');
+  assert.equal(result.after, source, 'recursive subparts and their separators are all reassembled');
+  assert.equal(calls.filter(isGen).length, 5);
+  w.close();
+});
+
+test('truncated image OCR falls back to local OCR, then fixes the recovered text in bounded chunks', async () => {
+  const w = await bootApp(); const a = w.__app; fakeImage(w);
+  const source = ('বাংলা OCR লেখা এবং পৃষ্ঠার তথ্য। ').repeat(350).trim();
+  addPages(w, ['']);
+  a.ocrIO.recognize = async () => ({ text: source, confidence: 90 });
+  a.aiAddKey(KEY, 'k1', true);
+  const calls = mock(w, (url, init, n) => {
+    if (n === 1) return cutOff('partial image response');
+    const request = JSON.parse(init.body);
+    const text = request.contents[0].parts.at(-1).text.match(/<ocr_text>\n([\s\S]*?)\n<\/ocr_text>/)[1];
+    return reply(text);
+  });
+  const result = await a.aiFixPage(a.state.pages[0], { useImage: true, math: 'unicode' }, 'x');
+  assert.equal(result.ocr, true);
+  assert.equal(result.after, source);
+  assert.equal(calls.filter(isGen).length, 3, 'one failed vision request and two text chunks');
+  w.close();
 });

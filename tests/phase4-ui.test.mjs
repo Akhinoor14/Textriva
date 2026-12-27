@@ -160,12 +160,30 @@ test('go-to button jumps to the last page and the selected page survives reload'
   click(w, '#gotoPageBtn');
   assert.equal(w.__app.state.current, 2);
 
-  await tick(900);
-  const saved = await w.__app.localLoad(pid);
-  assert.equal(saved.proj.current, 2);
+  await tick(50);
+  const beforeDebouncedSave = await w.__app.localLoad(pid);
+  assert.equal(beforeDebouncedSave.proj.current, 0);
   w.__app.resetWorkspaceState();
   await w.__app.openLocalProject(pid);
   assert.equal(w.__app.state.current, 2);
+
+  await tick(900);
+  const saved = await w.__app.localLoad(pid);
+  assert.equal(saved.proj.current, 2);
+});
+
+test('saved project page is restored when no fast local page marker exists', async () => {
+  const w = await bootApp();
+  addPages(w, ['one', 'two', 'three']);
+  const pid = w.__app.state.projectId;
+  w.__app.state.current = 1;
+  await w.__app.saveNow();
+  w.localStorage.removeItem(`tx-current:${pid}`);
+
+  w.__app.resetWorkspaceState();
+  await w.__app.openLocalProject(pid);
+  assert.equal(w.__app.state.current, 1);
+  w.close();
 });
 
 test('Library search finds a word in ANOTHER project and opens it at that page', async () => {
