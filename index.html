@@ -2556,6 +2556,10 @@ function ensureProject() {
   }
 }
 function projectName() { return (state.sourceFileName || 'Untitled').replace(/\.[^/.]+$/, '') || 'Untitled'; }
+function updateDocumentTitle() {
+  const name = String(state.sourceFileName || '').trim();
+  document.title = name || 'Textriva by A3KM Studio — Google Lens OCR Tool';
+}
 
 function scheduleSave() {
   if (!state.projectId) return;
@@ -2733,6 +2737,7 @@ function updateProjChip() {
   const n = $('projName'), w = $('projWhere'); if (!n || !w) return;
   n.textContent = projectName();
   w.textContent = state.proj && state.proj.driveFolderId ? L('Drive + এই device', 'Drive + this device') : L('শুধু এই device-এ', 'This device only');
+  updateDocumentTitle();
 }
 function afterProjectLoaded(startIdx) {
   state.current = Math.max(0, Math.min(startIdx || 0, state.pages.length - 1));
@@ -2897,6 +2902,7 @@ function clearScreenForOwnerChange() {
   _bgFail.clear(); _bgDidWork = false;
   resetWorkspaceState();
   state.sourceFileName = ''; state.awaitingLens = false;
+  updateDocumentTitle();
   try { textArea.value = ''; updateTxtStats(); } catch {}
   try { fileInput.value = ''; } catch {}
   try { renderAll(); } catch {}
@@ -4286,6 +4292,7 @@ async function handleFiles(files) {
   }
   const prevSource = state.sourceFileName;
   if (arr[0]) state.sourceFileName = arr[0].name;
+  updateDocumentTitle();
   let clearedForPdf = false;
   for (const file of arr) {
     if (file.type === 'application/pdf') {
@@ -8532,6 +8539,7 @@ async function allClear() {
   resetWorkspaceState();
   state.sourceFileName = '';
   state.awaitingLens = false;
+  updateDocumentTitle();
   textArea.value = '';
   try { updateTxtStats(); } catch {}
   try { fileInput.value = ''; } catch {}
@@ -8554,6 +8562,7 @@ function resetWorkspaceState() {
   uploadBanner.classList.remove('show');
   resetProgress(); hideProgress();
   renderAll();
+  updateDocumentTitle();
   refreshDriveBtn();
 }
 

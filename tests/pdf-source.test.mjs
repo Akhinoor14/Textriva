@@ -24,6 +24,14 @@ async function setup(n = 3) {
 }
 const names = (drive, folder) => [...drive.files.values()].filter(f => (f.parents || []).includes(folder.id) && !f.trashed).map(f => f.name).sort();
 
+test('loaded PDF filename becomes the browser tab title', async () => {
+  const w = await bootApp({});
+  const a = w.__app;
+  addPages(w, ['text 1'], 'lecture-notes.pdf');
+  a.renderAll();
+  assert.equal(w.document.title, 'lecture-notes.pdf');
+});
+
 test('sync uploads source.pdf once and NO page images; project.json records pdf + page numbers', async () => {
   const { a, drive } = await setup();
   await a.syncToDrive();
