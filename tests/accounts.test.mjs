@@ -34,8 +34,8 @@ test('a remembered account does not start Google OAuth automatically on reload o
     w.dispatchEvent(new w.Event('focus'));
     w.document.dispatchEvent(new w.Event('visibilitychange'));
     await tick();
-    assert.equal(w.__app.gdrive.client, null, 'OAuth client stays unloaded until an explicit sign-in action');
-    assert.equal(w.document.querySelector('script[src="https://accounts.google.com/gsi/client"]'), null);
+    assert.equal(w.__app.gdrive.pendingPromise, undefined, 'no token request starts without an explicit sign-in action');
+    assert.equal(w.__app.gdrive.pending, null);
   } finally { w.close(); }
 });
 

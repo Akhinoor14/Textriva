@@ -148,6 +148,26 @@ test('notes + bookmarks survive save → close → reopen from the Library; go-t
   assert.equal(w.document.querySelectorAll('#bmDlg .bm-row').length, 1);
 });
 
+test('go-to button jumps to the last page and the selected page survives reload', async () => {
+  const w = await bootApp();
+  addPages(w, ['one', 'two', 'three']);
+  const pid = w.__app.state.projectId;
+  w.__app.renderAll();
+  await w.__app.saveNow();
+
+  const input = w.document.getElementById('gotoPage');
+  input.value = '3';
+  click(w, '#gotoPageBtn');
+  assert.equal(w.__app.state.current, 2);
+
+  await tick(900);
+  const saved = await w.__app.localLoad(pid);
+  assert.equal(saved.proj.current, 2);
+  w.__app.resetWorkspaceState();
+  await w.__app.openLocalProject(pid);
+  assert.equal(w.__app.state.current, 2);
+});
+
 test('Library search finds a word in ANOTHER project and opens it at that page', async () => {
   const w = await bootApp();
   addPages(w, ['প্রথম পাতা', 'ভেক্টর রাশির যোগ', 'শেষ'], 'physics.pdf');

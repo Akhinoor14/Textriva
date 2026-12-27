@@ -1510,8 +1510,8 @@ html, body { max-width: 100%; overflow-x: hidden; }
     min-width: 0; width: 100%; min-height: 36px; height: 36px; padding: 0 !important; font-size: .74rem !important;
     display: inline-flex; align-items: center; justify-content: center; overflow: hidden;
   }
-  .workspace:not(.cmp-on) #prevPage { order: 1; } .workspace:not(.cmp-on) #nextPage { order: 2; } .workspace:not(.cmp-on) #gotoPage { order: 3; } .workspace:not(.cmp-on) #cutPageBtn { order: 4; } .workspace:not(.cmp-on) #copyClipBtn { order: 5; }
-  .workspace:not(.cmp-on) .goto-input { width: 100%; min-width: 0; min-height: 36px; height: 36px; grid-column: span 2; padding: 0 .2rem; font-size: .78rem; text-align: center; }
+  .workspace:not(.cmp-on) #prevPage { order: 1; } .workspace:not(.cmp-on) #nextPage { order: 2; } .workspace:not(.cmp-on) #gotoPage { order: 3; } .workspace:not(.cmp-on) #gotoPageBtn { order: 4; } .workspace:not(.cmp-on) #cutPageBtn { order: 5; } .workspace:not(.cmp-on) #copyClipBtn { order: 6; }
+  .workspace:not(.cmp-on) .goto-input { width: 100%; min-width: 0; min-height: 36px; height: 36px; padding: 0 .2rem; font-size: .78rem; text-align: center; }
   /* image pane: the page at full pane width, swipe up/down to read it (pinch to zoom) */
   .workspace:not(.cmp-on) .preview-img-wrap { flex: 1 1 auto; min-height: 0; align-items: flex-start; justify-content: flex-start; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; touch-action: auto; }
   .workspace:not(.cmp-on) .preview-img-wrap.zoomed { overflow: hidden; touch-action: none; }
@@ -1780,6 +1780,7 @@ html, body { max-width: 100%; overflow-x: hidden; }
           <button class="btn-icon" id="cutPageBtn" title="এই page বাদ দাও (C)" aria-label="Cut page" style="color:var(--err,#f87171)">✂</button>
           <button class="btn-icon" id="copyClipBtn" title="Copy" aria-label="Copy"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span class="sr-only" id="copyClipBtnTxt">Copy</span></button>
           <input type="number" id="gotoPage" class="goto-input" min="1" inputmode="numeric" placeholder="Go to #" aria-label="Go to page number">
+          <button class="btn-icon" id="gotoPageBtn" type="button" title="Go to page" aria-label="Go to page">↵</button>
           <button class="btn-icon" id="prevPage" title="আগের পেজ">◀</button>
           <button class="btn-icon" id="nextPage" title="পরের পেজ">▶</button>
           <button class="btn btn-secondary more-dots" id="imgMoreBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="আরও">⋯</button>
@@ -2067,6 +2068,7 @@ const state = {
   kWorkflowStarted: false,
   kWorkflowComplete: false,
 };
+let _renderedProjectId = null, _renderedCurrent = null, _renderedPageId = null;
 const zoomState = { scale: 1, tx: 0, ty: 0, hiRes: false, rendering: false };
 const ZOOM_STEP = 0.4;
 const ZOOM_MAX = 5;
@@ -6859,6 +6861,9 @@ function gotoPage(n) {
   state.current = k - 1; renderAll();
   return true;
 }
+function submitGotoPage() {
+  if (gotoPage($('gotoPage').value)) { $('gotoPage').value = ''; $('gotoPage').blur(); }
+}
 function closeBookmarks() { const d = document.getElementById('bmDlg'); if (d) d.remove(); }
 function openBookmarks() {
   closeBookmarks();
@@ -6907,8 +6912,9 @@ $('noteBtn').onclick = () => { state.noteOpen = !state.noteOpen; renderPhase4UI(
 $('noteArea').addEventListener('input', () => { const pg = state.pages[state.current]; if (pg) { pg.note = $('noteArea').value; updateStats(); } });
 $('noteArea').addEventListener('blur', () => renderStrip());
 $('bmListBtn').onclick = openBookmarks;
+$('gotoPageBtn').onclick = submitGotoPage;
 $('gotoPage').addEventListener('keydown', e => {
-  if (e.key === 'Enter') { e.preventDefault(); if (gotoPage($('gotoPage').value)) { $('gotoPage').value = ''; $('gotoPage').blur(); } }
+  if (e.key === 'Enter') { e.preventDefault(); submitGotoPage(); }
   else if (e.key === 'Escape') { $('gotoPage').blur(); }
 });
 
@@ -9167,6 +9173,14 @@ $('cmpDown').onclick = () => cmpJump(1);
 
 function renderAll() {
   const has = state.pages.length > 0;
+  if (has && state.projectId) {
+    const pageId = state.pages[state.current]?.id || null;
+    if (_renderedProjectId === state.projectId
+      && (_renderedCurrent !== state.current || _renderedPageId !== pageId)) scheduleSave();
+    _renderedProjectId = state.projectId;
+    _renderedCurrent = state.current;
+    _renderedPageId = pageId;
+  }
   if (has) $('resumeCard')?.classList.add('hidden');
   stripWrap.classList.toggle('hidden', !has);
   actionRow.classList.toggle('hidden', !has);
